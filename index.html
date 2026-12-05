@@ -200,7 +200,12 @@ function summary(vals) {
   if (!v.length) return { n: 0 };
   return { n: v.length, mean: v.reduce((a, b) => a + b, 0) / v.length, p95: v[Math.min(v.length - 1, Math.floor(0.95 * v.length))], max: v[v.length - 1] };
 }
-const cloudDelay = (r) => r.received_at && r.time ? new Date(r.received_at) - new Date(r.time) : null;
+// Live delivery only: rows queued within a minute of the inspection (backfilled history is excluded).
+const cloudDelay = (r) => {
+  if (!r.received_at || !r.time || !r.queued_at) return null;
+  const t = new Date(r.time);
+  return new Date(r.queued_at) - t > 60000 ? null : new Date(r.received_at) - t;
+};
 
 // ---------------------------------------------------------------- render
 function render() {
@@ -215,7 +220,7 @@ function render() {
     ["False alarms", pct(s.fp, s.fp + s.tn), `${s.fp} of ${s.fp + s.tn} good boards`],
     ["Defect located", pct(s.ly, s.ly + s.ln), `strongest region on the defect, ${s.ly} of ${s.ly + s.ln}`],
     ["IR trigger → verdict", secs(trig.mean), trig.n ? `mean over ${trig.n}, max ${secs(trig.max)}` : "no IR-triggered inspections"],
-    ["Station → cloud", secs(cloud.mean), cloud.n ? `mean over ${cloud.n}, includes queued uploads` : "–"],
+    ["Station → cloud", secs(cloud.mean), cloud.n ? `mean over ${cloud.n} live uploads, max ${secs(cloud.max)}` : "no live uploads yet"],
   ];
   $("kpis").innerHTML = k.map(([t, v, sub]) => `<div class="kpi"><div class="muted">${t}</div><div class="v">${v}</div><div class="muted">${sub}</div></div>`).join("");
 
@@ -246,8 +251,8 @@ function render() {
   $("nShown").textContent = `· showing ${Math.min(st.shown, rows.length)} of ${rows.length}`;
   const last = st.rows[0];
   if (last) {
-    const age = (Date.now() - new Date(last.received_at || last.time)) / 60000;
-    $("pStation").textContent = `last result ${age < 1 ? "just now" : age < 60 ? Math.round(age) + " min ago" : new Date(last.time).toLocaleString()}`;
+    const age = (Date.now() - new Date(last.time)) / 60000;
+    $("pStation").textContent = `last inspection ${age < 1 ? "just now" : age < 60 ? Math.round(age) + " min ago" : new Date(last.time).toLocaleString()}`;
     $("pStation").className = "pill " + (age < 30 ? "ok" : "");
   }
   $("updated").textContent = "updated " + new Date().toLocaleTimeString();
