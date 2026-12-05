@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI PCB Inspector · Cloud Dashboard</title>
+<style>
+  :root { --bg:#0d1013; --panel:#151a1f; --panel2:#1b2127; --line:#2a323a; --text:#e7ebef; --muted:#8b96a1;
+          --pass:#2fbf71; --fail:#e5484d; --warn:#e0a030; --blue:#4a90d9; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display:flex; gap:10px; align-items:center; padding:12px 20px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0 8px 0 0; }
+  header h1 span { color:var(--muted); font-weight:400; }
+  .pill { padding:2px 9px; border-radius:99px; border:1px solid var(--line); color:var(--muted); font-size:12px; white-space:nowrap; }
+  .pill.ok { color:var(--pass); border-color:var(--pass); } .pill.bad { color:var(--fail); border-color:var(--fail); } .pill.warn { color:var(--warn); border-color:var(--warn); }
+  .grow { flex:1; }
+  main { padding:16px 20px; display:grid; gap:16px; max-width:1500px; margin:0 auto; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .panel h2 { font-size:11.5px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:0 0 10px; font-weight:600; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  select, input, button { background:#0f1316; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font:inherit; }
+  button { background:var(--panel2); cursor:pointer; } button:hover { border-color:var(--muted); }
+  label.small, .muted { color:var(--muted); font-size:12.5px; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; }
+  .kpi { background:var(--panel2); border-radius:10px; padding:10px 12px; }
+  .kpi .v { font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .kpi .muted { font-size:11.5px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:950px) { .two { grid-template-columns:1fr; } }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td, th { padding:6px 8px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  td:first-child, th:first-child { text-align:left; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  svg text { fill:var(--muted); font-size:11px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; }
+  .card { border-radius:9px; overflow:hidden; cursor:pointer; border:2px solid var(--line); background:#000; position:relative; }
+  .card.PASS { border-color:var(--pass); } .card.FAIL { border-color:var(--fail); }
+  .card img { width:100%; aspect-ratio:3/2; object-fit:cover; display:block; background:#111; }
+  .card .cap { font-size:11.5px; padding:4px 7px; background:var(--panel); display:flex; justify-content:space-between; gap:6px; }
+  .tag { font-size:10.5px; padding:0 5px; border-radius:4px; background:#333; }
+  .tag.right { background:var(--pass); color:#04140b; } .tag.wrong { background:var(--fail); }
+  .v-PASS { color:var(--pass); font-weight:700; } .v-FAIL { color:var(--fail); font-weight:700; }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:14px; padding:0; width:min(1200px, 96vw); max-height:92vh; }
+  dialog::backdrop { background:rgba(0,0,0,.7); }
+  .dlg { padding:16px; overflow:auto; max-height:92vh; }
+  .imgs { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
+  @media (max-width:800px) { .imgs { grid-template-columns:1fr; } }
+  .imgs figure { margin:0; } .imgs img { width:100%; border-radius:8px; background:#000; display:block; }
+  .imgs figcaption { font-size:12px; color:var(--muted); margin-top:4px; }
+  .facts { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:6px 16px; margin-top:12px; font-size:13px; }
+  .facts div span { color:var(--muted); display:block; font-size:11.5px; }
+  .empty { text-align:center; color:var(--muted); padding:30px; }
+  #setup { max-width:640px; margin:60px auto; }
+  code { background:#0f1316; padding:1px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI PCB Inspector <span>· cloud dashboard</span></h1>
+  <span class="pill" id="pLive">connecting…</span>
+  <span class="pill" id="pStation">station –</span>
+  <span class="grow"></span>
+  <span class="muted" id="updated"></span>
+</header>
+
+<main id="app">
+  <section class="panel">
+    <div class="row">
+      <label class="small">Board</label><select id="fBoard"><option value="">all boards</option></select>
+      <label class="small">Verdict</label><select id="fVerdict"><option value="">PASS + FAIL</option><option>PASS</option><option>FAIL</option></select>
+      <label class="small">Operator check</label><select id="fTruth"><option value="">any</option><option value="rec">recorded</option><option value="right">verdict correct</option><option value="wrong">verdict wrong</option><option value="none">not recorded</option></select>
+      <label class="small">Trigger</label><select id="fTrigger"><option value="">any</option><option value="ir">IR sensor</option><option value="button">button</option><option value="timer">timer</option><option value="upload">uploaded photo</option></select>
+      <label class="small">From</label><input type="date" id="fFrom">
+      <label class="small">to</label><input type="date" id="fTo">
+      <span class="grow"></span>
+      <button id="btnCsv">Export CSV</button>
+      <button id="btnReport">Print report</button>
+    </div>
+  </section>
+
+  <section class="kpis" id="kpis"></section>
+
+  <section class="two">
+    <div class="panel"><h2>Inspections per day</h2><div id="chDays"></div></div>
+    <div class="panel"><h2>Anomaly score distribution <span class="muted" style="text-transform:none;letter-spacing:0">(1.0 = decision threshold)</span></h2><div id="chScores"></div></div>
+  </section>
+
+  <section class="two">
+    <div class="panel">
+      <h2>Per board</h2>
+      <table id="tBoards"><thead><tr><th>Board</th><th>Inspected</th><th>FAIL</th><th>Checked</th><th>Accuracy</th><th>Defects caught</th><th>False alarms</th><th>Located</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="panel">
+      <h2>Timing</h2>
+      <table id="tTime"><thead><tr><th>Measure</th><th>n</th><th>Mean</th><th>p95</th><th>Max</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Inspections <span class="muted" style="text-transform:none;letter-spacing:0" id="nShown"></span></h2>
+    <div class="grid" id="grid"></div>
+    <div class="row" style="justify-content:center;margin-top:12px"><button id="btnMore" hidden>Show more</button></div>
+  </section>
+</main>
+
+<section id="setup" class="panel" hidden>
+  <h2>Not configured</h2>
+  <p>Fill in <code>config.js</code> with the Supabase project URL and its publishable (anon) key.</p>
+</section>
+
+<dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
+
+<script src="config.js"></script>
+<script type="module">
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+const $ = (id) => document.getElementById(id);
+const C = window.PCB_CLOUD || {};
+if (!C.url || !C.anonKey || C.url.includes("YOUR")) { $("app").hidden = true; $("setup").hidden = false; throw new Error("config"); }
+const sb = createClient(C.url, C.anonKey);
+const TABLE = C.table || "inspections", BUCKET = C.bucket || "inspections";
+const imgUrl = (p) => p ? `${C.url}/storage/v1/object/public/${BUCKET}/${p}` : "";
+const BOARD_NAMES = { pcb1: "HC-SR04 module, front", pcb2: "HC-SR04 module, back", pcb3: "IR obstacle module", pcb4: "TP4056 charger" };
+
+const st = { rows: [], shown: 60 };
+const pct = (a, b) => b ? (100 * a / b).toFixed(1) + " %" : "–";
+const secs = (ms) => ms == null ? "–" : (ms / 1000).toFixed(2) + " s";
+const correct = (r) => r.truth ? ((r.truth === "defect") === (r.verdict === "FAIL")) : null;
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---------------------------------------------------------------- data
+async function loadAll() {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from(TABLE).select("*").order("time", { ascending: false }).range(from, from + 999);
+    if (error) { $("pLive").textContent = "error: " + error.message; $("pLive").className = "pill bad"; return; }
+    out.push(...data);
+    if (data.length < 1000) break;
+  }
+  st.rows = out;
+  const boards = [...new Set(out.map((r) => r.board))].sort();
+  const sel = $("fBoard"), cur = sel.value;
+  sel.innerHTML = `<option value="">all boards</option>` + boards.map((b) => `<option value="${b}">${b} · ${BOARD_NAMES[b] || ""}</option>`).join("");
+  sel.value = cur;
+  render();
+}
+
+function upsert(row) {
+  const i = st.rows.findIndex((r) => r.id === row.id);
+  if (i >= 0) st.rows[i] = row; else st.rows.unshift(row);
+  st.rows.sort((a, b) => (a.time < b.time ? 1 : -1));
+  render();
+}
+
+sb.channel("insp").on("postgres_changes", { event: "*", schema: "public", table: TABLE }, (p) => {
+  if (p.eventType === "DELETE") { st.rows = st.rows.filter((r) => r.id !== p.old.id); render(); } else upsert(p.new);
+}).subscribe((status) => {
+  const live = status === "SUBSCRIBED";
+  $("pLive").textContent = live ? "live" : status.toLowerCase(); $("pLive").className = "pill " + (live ? "ok" : "warn");
+});
+
+// ---------------------------------------------------------------- filters
+function filtered() {
+  const b = $("fBoard").value, v = $("fVerdict").value, t = $("fTruth").value, tr = $("fTrigger").value;
+  const from = $("fFrom").value, to = $("fTo").value;
+  return st.rows.filter((r) => {
+    if (b && r.board !== b) return false;
+    if (v && r.verdict !== v) return false;
+    if (tr && r.trigger !== tr) return false;
+    const day = r.time.slice(0, 10);
+    if (from && day < from) return false;
+    if (to && day > to) return false;
+    const c = correct(r);
+    if (t === "rec" && c === null) return false;
+    if (t === "none" && c !== null) return false;
+    if (t === "right" && c !== true) return false;
+    if (t === "wrong" && c !== false) return false;
+    return true;
+  });
+}
+for (const id of ["fBoard", "fVerdict", "fTruth", "fTrigger", "fFrom", "fTo"]) $(id).onchange = () => { st.shown = 60; render(); };
+
+// ---------------------------------------------------------------- analysis
+function confusion(rows) {
+  const s = { n: rows.length, fail: 0, tp: 0, tn: 0, fp: 0, fn: 0, ly: 0, ln: 0 };
+  for (const r of rows) {
+    if (r.verdict === "FAIL") s.fail++;
+    if (!r.truth) continue;
+    const f = r.verdict === "FAIL";
+    if (r.truth === "defect") { f ? s.tp++ : s.fn++; if (f && r.located) r.located === "yes" ? s.ly++ : s.ln++; }
+    else f ? s.fp++ : s.tn++;
+  }
+  s.checked = s.tp + s.tn + s.fp + s.fn;
+  return s;
+}
+function summary(vals) {
+  const v = vals.filter((x) => x != null && !isNaN(x)).sort((a, b) => a - b);
+  if (!v.length) return { n: 0 };
+  return { n: v.length, mean: v.reduce((a, b) => a + b, 0) / v.length, p95: v[Math.min(v.length - 1, Math.floor(0.95 * v.length))], max: v[v.length - 1] };
+}
+const cloudDelay = (r) => r.received_at && r.time ? new Date(r.received_at) - new Date(r.time) : null;
+
+// ---------------------------------------------------------------- render
+function render() {
+  const rows = filtered(), s = confusion(rows);
+  const resp = summary(rows.map((r) => r.decision_ms));
+  const trig = summary(rows.filter((r) => r.trigger === "ir").map((r) => r.trigger_to_verdict_ms));
+  const cloud = summary(rows.map(cloudDelay).filter((x) => x != null && x >= 0));
+  const k = [
+    ["Inspections", rows.length, `${s.n - s.fail} PASS · ${s.fail} FAIL`],
+    ["Accuracy", pct(s.tp + s.tn, s.checked), `${s.tp + s.tn} of ${s.checked} checked by the operator`],
+    ["Defects caught", pct(s.tp, s.tp + s.fn), `${s.tp} of ${s.tp + s.fn} defective boards`],
+    ["False alarms", pct(s.fp, s.fp + s.tn), `${s.fp} of ${s.fp + s.tn} good boards`],
+    ["Defect located", pct(s.ly, s.ly + s.ln), `strongest region on the defect, ${s.ly} of ${s.ly + s.ln}`],
+    ["IR trigger → verdict", secs(trig.mean), trig.n ? `mean over ${trig.n}, max ${secs(trig.max)}` : "no IR-triggered inspections"],
+    ["Station → cloud", secs(cloud.mean), cloud.n ? `mean over ${cloud.n}, includes queued uploads` : "–"],
+  ];
+  $("kpis").innerHTML = k.map(([t, v, sub]) => `<div class="kpi"><div class="muted">${t}</div><div class="v">${v}</div><div class="muted">${sub}</div></div>`).join("");
+
+  // per board
+  const boards = [...new Set(rows.map((r) => r.board))].sort();
+  $("tBoards").tBodies[0].innerHTML = [...boards.map((b) => [b, confusion(rows.filter((r) => r.board === b))]), ["All", s]].map(([b, x]) =>
+    `<tr${b === "All" ? ' style="font-weight:700"' : ""}><td>${b}</td><td>${x.n}</td><td>${x.fail}</td><td>${x.checked}</td><td>${pct(x.tp + x.tn, x.checked)}</td><td>${x.tp}/${x.tp + x.fn}</td><td>${x.fp}/${x.fp + x.tn}</td><td>${pct(x.ly, x.ly + x.ln)}</td></tr>`).join("");
+
+  const tr = (name, x) => `<tr><td>${name}</td><td>${x.n}</td><td>${secs(x.mean)}</td><td>${secs(x.p95)}</td><td>${secs(x.max)}</td></tr>`;
+  $("tTime").tBodies[0].innerHTML = tr("Photo → verdict", resp) + tr("IR trigger → verdict", trig) +
+    tr("AI model only", summary(rows.map((r) => r.inference_ms))) + tr("Station → cloud stored", cloud);
+
+  drawDays(rows); drawScores(rows);
+
+  // grid
+  const g = $("grid");
+  g.innerHTML = rows.length ? "" : `<div class="empty">No inspections match these filters.</div>`;
+  for (const r of rows.slice(0, st.shown)) {
+    const c = correct(r), d = document.createElement("div");
+    d.className = "card " + r.verdict;
+    d.innerHTML = `<img loading="lazy" src="${imgUrl(r.result_path)}" alt="">
+      <div class="cap"><span><b class="v-${r.verdict}">${r.verdict}</b> ${esc(r.board)}</span><span>${new Date(r.time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
+      ${c === null ? `<span class="tag">?</span>` : `<span class="tag ${c ? "right" : "wrong"}">${c ? "correct" : "wrong"}</span>`}</div>`;
+    d.onclick = () => openDetail(r);
+    g.appendChild(d);
+  }
+  $("btnMore").hidden = rows.length <= st.shown;
+  $("nShown").textContent = `· showing ${Math.min(st.shown, rows.length)} of ${rows.length}`;
+  const last = st.rows[0];
+  if (last) {
+    const age = (Date.now() - new Date(last.received_at || last.time)) / 60000;
+    $("pStation").textContent = `last result ${age < 1 ? "just now" : age < 60 ? Math.round(age) + " min ago" : new Date(last.time).toLocaleString()}`;
+    $("pStation").className = "pill " + (age < 30 ? "ok" : "");
+  }
+  $("updated").textContent = "updated " + new Date().toLocaleTimeString();
+}
+$("btnMore").onclick = () => { st.shown += 60; render(); };
+
+function drawDays(rows) {
+  const by = {};
+  for (const r of rows) { const d = r.time.slice(0, 10); (by[d] ||= { PASS: 0, FAIL: 0 })[r.verdict]++; }
+  const days = Object.keys(by).sort().slice(-30);
+  if (!days.length) { $("chDays").innerHTML = `<div class="empty">no data</div>`; return; }
+  const W = 560, H = 190, P = 26, max = Math.max(...days.map((d) => by[d].PASS + by[d].FAIL));
+  const bw = (W - P - 6) / days.length;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%">`;
+  days.forEach((d, i) => {
+    const x = P + i * bw + 2, hp = (by[d].PASS / max) * (H - 40), hf = (by[d].FAIL / max) * (H - 40), base = H - 20;
+    svg += `<rect x="${x}" y="${base - hp}" width="${bw - 4}" height="${hp}" fill="var(--pass)"><title>${d}: ${by[d].PASS} PASS</title></rect>`;
+    svg += `<rect x="${x}" y="${base - hp - hf}" width="${bw - 4}" height="${hf}" fill="var(--fail)"><title>${d}: ${by[d].FAIL} FAIL</title></rect>`;
+    if (days.length <= 12 || i % Math.ceil(days.length / 10) === 0) svg += `<text x="${x + (bw - 4) / 2}" y="${H - 5}" text-anchor="middle">${d.slice(5)}</text>`;
+  });
+  svg += `<text x="2" y="14">${max}</text><text x="${W - 4}" y="14" text-anchor="end"><tspan fill="var(--pass)">■</tspan> PASS  <tspan fill="var(--fail)">■</tspan> FAIL</text></svg>`;
+  $("chDays").innerHTML = svg;
+}
+
+function drawScores(rows) {
+  const v = rows.map((r) => r.score_norm).filter((x) => x != null);
+  if (!v.length) { $("chScores").innerHTML = `<div class="empty">no data</div>`; return; }
+  const bins = 24, top = 3, w = top / bins, cnt = { good: Array(bins).fill(0), defect: Array(bins).fill(0), none: Array(bins).fill(0) };
+  for (const r of rows) { if (r.score_norm == null) continue; const i = Math.min(bins - 1, Math.floor(r.score_norm / w)); cnt[r.truth || "none"][i]++; }
+  const tot = (i) => cnt.good[i] + cnt.defect[i] + cnt.none[i], max = Math.max(1, ...Array.from({ length: bins }, (_, i) => tot(i)));
+  const W = 560, H = 190, P = 26, bw = (W - P - 6) / bins, base = H - 20;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%">`;
+  for (let i = 0; i < bins; i++) {
+    let y = base;
+    for (const [k, col] of [["good", "var(--pass)"], ["defect", "var(--fail)"], ["none", "#5b6670"]]) {
+      const h = (cnt[k][i] / max) * (H - 40); y -= h;
+      if (h) svg += `<rect x="${P + i * bw + 1}" y="${y}" width="${bw - 2}" height="${h}" fill="${col}"><title>${(i * w).toFixed(2)}–${((i + 1) * w).toFixed(2)}: ${cnt[k][i]} ${k === "none" ? "unchecked" : k}</title></rect>`;
+    }
+  }
+  const tx = P + (1 / top) * (W - P - 6);
+  svg += `<line x1="${tx}" x2="${tx}" y1="18" y2="${base}" stroke="#fff" stroke-dasharray="4 3"/><text x="${tx + 4}" y="28" style="fill:#fff">threshold</text>`;
+  for (const t of [0, 1, 2, 3]) svg += `<text x="${P + (t / top) * (W - P - 6)}" y="${H - 5}" text-anchor="middle">${t}${t === 3 ? "+" : ""}</text>`;
+  svg += `<text x="${W - 4}" y="14" text-anchor="end"><tspan fill="var(--pass)">■</tspan> good  <tspan fill="var(--fail)">■</tspan> defective  <tspan fill="#5b6670">■</tspan> unchecked</text></svg>`;
+  $("chScores").innerHTML = svg;
+}
+
+// ---------------------------------------------------------------- detail
+function openDetail(r) {
+  const regs = Array.isArray(r.regions) ? r.regions : [];
+  const f = (k, v) => `<div><span>${k}</span>${v ?? "–"}</div>`;
+  const c = correct(r);
+  $("dlgBody").innerHTML = `
+    <div class="row"><h2 style="margin:0;font-size:22px" class="v-${r.verdict}">${r.verdict}</h2>
+      <span>${esc(r.board)} · ${esc(BOARD_NAMES[r.board] || "")}</span><span class="grow"></span>
+      <span class="muted">${esc(r.id)}</span><button onclick="document.getElementById('dlg').close()">Close</button></div>
+    <div class="imgs" style="margin-top:12px">
+      <figure><a href="${imgUrl(r.photo_path)}" target="_blank"><img src="${imgUrl(r.photo_path)}" alt=""></a><figcaption>Photo (inspection window)</figcaption></figure>
+      <figure><a href="${imgUrl(r.result_path)}" target="_blank"><img src="${imgUrl(r.result_path)}" alt=""></a><figcaption>Annotated result: red boxes = regions over the threshold</figcaption></figure>
+      <figure><a href="${imgUrl(r.map_path)}" target="_blank"><img src="${imgUrl(r.map_path)}" alt="" style="image-rendering:pixelated"></a><figcaption>Anomaly map (white = differs most from good boards)</figcaption></figure>
+    </div>
+    <div class="facts">
+      ${f("Time", new Date(r.time).toLocaleString())}${f("Trigger", r.trigger)}${f("Anomaly score", r.score_norm != null ? r.score_norm.toFixed(3) + " × threshold" : null)}
+      ${f("Regions flagged", regs.length)}${f("Model", `${esc(r.model)} (${esc(r.input_hw)})`)}${f("Photo → verdict", secs(r.decision_ms))}
+      ${f("IR trigger → verdict", secs(r.trigger_to_verdict_ms))}${f("AI model", secs(r.inference_ms))}${f("Station → cloud", secs(cloudDelay(r)))}
+      ${f("Operator: true condition", r.truth ? `${r.truth} (${c ? "verdict correct" : "verdict wrong"})` : "not recorded")}${f("Defect located", r.located)}
+      ${f("CPU", r.cpu_temp_c != null ? `${r.cpu_temp_c} °C · ${r.arm_mhz} MHz · throttled ${esc(r.throttled)}` : null)}${f("Notes", esc(r.notes))}
+    </div>`;
+  $("dlg").showModal();
+}
+$("dlg").onclick = (e) => { if (e.target === $("dlg")) $("dlg").close(); };
+
+// ---------------------------------------------------------------- report
+$("btnCsv").onclick = () => {
+  const rows = filtered(); if (!rows.length) return;
+  const cols = Object.keys(rows[0]);
+  const q = (v) => { const s = v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const csv = [cols.join(","), ...rows.map((r) => cols.map((c) => q(r[c])).join(","))].join("\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = `pcb_inspections_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+};
+$("btnReport").onclick = () => window.print();
+
+loadAll();
+setInterval(loadAll, 5 * 60 * 1000);   // safety refresh in case a realtime event was missed
+</script>
+</body>
+</html>
